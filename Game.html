@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smash & Bounce - Alívio de Estresse da Sammy</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-touch-callout: none;
+        }
+        body {
+            background-color: #121216;
+            color: #ffffff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: 100dvh;
+            touch-action: none;
+        }
+        #ui-bar {
+            background: #1c1c24;
+            padding: 8px 12px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 2px solid #2d2d3a;
+            z-index: 10;
+        }
+        .control-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        button {
+            background: #2d2d3a;
+            color: #fff;
+            border: 1px solid #444458;
+            padding: 9px 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.1s ease, background 0.15s ease;
+        }
+        button:active {
+            transform: scale(0.95);
+        }
+        button.active {
+            background: #ff4757;
+            border-color: #ff6b81;
+            box-shadow: 0 0 12px rgba(255, 71, 87, 0.45);
+        }
+        button.action-btn {
+            background: #2ed573;
+            color: #121216;
+            border: none;
+        }
+        button.chaos-btn {
+            background: #ffa502;
+            color: #121216;
+            border: none;
+        }
+        button.chaos-btn.active {
+            background: #ff4757;
+            color: #ffffff;
+            box-shadow: 0 0 14px rgba(255, 71, 87, 0.7);
+        }
+        select {
+            background: #121216;
+            color: #fff;
+            border: 1px solid #444458;
+            padding: 8px 9px;
+            border-radius: 8px;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        #hud-stats {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #121216;
+            padding: 6px 11px;
+            border-radius: 8px;
+            border: 1px solid #353545;
+        }
+        .stat-box {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            font-size: 12px;
+            font-weight: 800;
+            color: #dfe4ea;
+        }
+        #score-val {
+            color: #ffa502;
+            font-size: 14px;
+        }
+        #combo-badge {
+            background: #ff4757;
+            color: #fff;
+            padding: 2px 7px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 900;
+            transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            display: none;
+        }
+        #combo-badge.pop {
+            transform: scale(1.22);
+        }
+        #instructions {
+            position: absolute;
+            top: 84px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(28, 28, 36, 0.88);
+            padding: 6px 14px;
+            border-radius: 16px;
+            font-size: 12px;
+            color: #ced6e0;
+            pointer-events: none;
+            border: 1px solid #2d2d3a;
+            text-align: center;
+            width: max-content;
+            max-width: 92vw;
+            z-index: 5;
+        }
+        canvas {
+            display: block;
+            flex-grow: 1;
+            touch-action: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-bar">
+        <div class="control-group">
+            <button id="btn-bounce" class="active" onclick="setMode('bounce')">1. Quicar</button>
+            <button id="btn-smash" onclick="setMode('smash')">2. Quebrar</button>
+        </div>
+
+        <!-- Bounce Mode Controls -->
+        <div id="bounce-controls" class="control-group">
+            <button class="action-btn" onclick="spawnSingleBallAtRandom()">+ Bola</button>
+            <button onclick="shakeBox()">Tremer!</button>
+        </div>
+
+        <!-- Smash Mode Controls -->
+        <div id="smash-controls" class="control-group" style="display: none;">
+            <select id="tool-select" onchange="updateSmashModeBehavior()">
+                <option value="hammer">Martelo (Bater e Lançar)</option>
+                <option value="throw">Pegar no Ar e Esmagar</option>
+            </select>
+            <button id="btn-chaos" class="chaos-btn" onclick="toggleChaosMode()">Modo Caos!</button>
+            <button class="action-btn" onclick="spawnBreakables()">+ Repor</button>
+        </div>
+
+        <!-- Score & Combo Counter -->
+        <div id="hud-stats">
+            <div class="stat-box">Caos: <span id="score-val">0</span></div>
+            <div id="combo-badge">COMBO x2</div>
+        </div>
+
+        <div class="control-group">
+            <button onclick="clearCanvas()">Limpar</button>
+        </div>
+    </div>
+
+    <div id="instructions">Toque na tela para criar bolas ou arraste para jogar uma na outra!</div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const instructions = document.getElementById('instructions');
+        const scoreEl = document.getElementById('score-val');
+        const comboBadge = document.getElementById('combo-badge');
+
+        let width, height;
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight - document.getElementById('ui-bar').offsetHeight;
+            instructions.style.top = (document.getElementById('ui-bar').offsetHeight + 10) + 'px';
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // --- ÁUDIO ASMR SATISFATÓRIO ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx;
+
+        function initAudio() {
+            if (!audioCtx) audioCtx = new AudioContext();
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playBounceSound(intensity = 1) {
+            initAudio();
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            
+            const notes = [146.83, 164.81, 196.00, 220.00, 261.63];
+            const baseFreq = notes[Math.floor(Math.random() * notes.length)];
+            
+            osc.frequency.setValueAtTime(baseFreq * 0.85, now);
+            osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.25, now + 0.09);
+            
+            const vol = Math.min(0.20, Math.max(0.03, intensity * 0.13));
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        function playHitSound() {
+            initAudio();
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(190, now);
+            osc.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+            
+            gain.gain.setValueAtTime(0.42, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+            
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.15);
+        }
+
+        function playSmashSound(type) {
+            initAudio();
+            const now = audioCtx.currentTime;
+
+            const osc = audioCtx.createOscillator();
+            const oscGain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(125, now);
+            osc.frequency.exponentialRampToValueAtTime(28, now + 0.25);
+            oscGain.gain.setValueAtTime(0.50, now);
+            oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+            osc.connect(oscGain);
+            oscGain.connect(audioCtx.destination);
+            osc.start(now);
+            osc.stop(now + 0.26);
+
+            const bufferSize = audioCtx.sampleRate * 0.30;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                const env = Math.exp(-i / (audioCtx.sampleRate * 0.075));
+                data[i] = (Math.random() * 2 - 1) * env;
+            }
+
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = audioCtx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.value = (type === 'glass' || type === 'tv') ? 1350 : 620;
+            filter.Q.value = 1.1;
+
+            const noiseGain = audioCtx.createGain();
+            noiseGain.gain.setValueAtTime(0.40, now);
+            noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+
+            noise.connect(filter);
+            filter.connect(noiseGain);
+            noiseGain.connect(audioCtx.destination);
+            noise.start(now);
+        }
+
+        // --- FRASES ENGRAÇADAS E PIADAS INTERNAS DA SAMMY (PT-BR) ---
+        const SAMMY_INSIDE_JOKES = [
+            "RESPIRA FUNDO, SAMMY!!",
+            "CARAMBA, SE VOCÊ TIVESSE UMA FACA, MATARIA QUALQUER UM!!",
+            "VAI ACABAR COM ELES, SAMMY!!",
+            "CALMA SAMMY, RESPIRA FUNDO!!",
+            "SAMMY ESTÁ IMPARÁVEL!!",
+            "SEM PIEDADE, SAMMY!!",
+            "DESTRÓI TUDO, SAMMY!!"
+        ];
+
+        const SMASH_QUOTES = [
+            "TCHAU GARANTIA!",
+            "BOA PANCADA, SAMMY!",
+            "10/10 EM DANO MATERIAL!",
+            "OPS... NEM PRECISAVA DISSO!",
+            "SATISFAÇÃO PURA!",
+            "DESCANSE EM PEDAÇOS!",
+            "TERAPIA GRATUITA DA SAMMY!"
+        ];
+
+        const TV_QUOTES = [
+            "CHEGA DE NOTÍCIA RUIM, SAMMY!",
+            "ASSINATURA CANCELADA!",
+            "SINAL PERDIDO PARA SEMPRE!",
+            "TEMPO DE TELA: ENCERRADO!"
+        ];
+
+        const BOUNCE_QUOTES = [
+            "BOA PEGADA, SAMMY!",
+            "REFLEXO DE GATO!",
+            "MEGA COLISÃO!",
+            "BOING BOING BOING!",
+            "MESTRA DO PINBALL, SAMMY!"
+        ];
+
+        let floatingTexts = [];
+        let chaosScore = 0;
+        let comboCount = 0;
+        let lastSmashTime = 0;
+        let lastQuoteTime = 0;
+
+        function addChaosPoints(basePoints, isSmash = false) {
+            const now = Date.now();
+            if (isSmash) {
+                if (now - lastSmashTime < 2600) {
+                    comboCount++;
+                } else {
+                    comboCount = 1;
+                }
+                lastSmashTime = now;
+
+                if (comboCount >= 2) {
+                    comboBadge.style.display = 'inline-block';
+                    comboBadge.textContent = `COMBO x${comboCount}`;
+                    comboBadge.classList.remove('pop');
+                    void comboBadge.offsetWidth;
+                    comboBadge.classList.add('pop');
+                }
+            }
+
+            const bonus = isSmash ? Math.floor(comboCount / 3) : 0;
+            chaosScore += basePoints + bonus;
+            scoreEl.textContent = chaosScore;
+        }
+
+        class FloatingText {
+            constructor(x, y, text, color = '#ffeaa7', scale = 1) {
+                this.x = Math.max(130, Math.min(width - 130, x));
+                this.y = Math.max(85, Math.min(height - 50, y));
+                this.text = text;
+                this.color = color;
+                this.scale = scale;
+                this.vy = -1.3;
+                this.life = 1.0;
+            }
+            update() {
+                this.y += this.vy;
+                this.life -= 0.012;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                const fontSize = Math.round(15 * this.scale);
+                ctx.font = `900 ${fontSize}px -apple-system, sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.lineWidth = 4;
+                ctx.strokeStyle = '#121216';
+
+                const maxWidth = width * 0.85;
+                if (ctx.measureText(this.text).width > maxWidth) {
+                    const words = this.text.split(' ');
+                    const mid = Math.ceil(words.length / 2);
+                    const line1 = words.slice(0, mid).join(' ');
+                    const line2 = words.slice(mid).join(' ');
+                    ctx.strokeText(line1, this.x, this.y - 10);
+                    ctx.fillStyle = this.color;
+                    ctx.fillText(line1, this.x, this.y - 10);
+                    ctx.strokeText(line2, this.x, this.y + 10);
+                    ctx.fillText(line2, this.x, this.y + 10);
+                } else {
+                    ctx.strokeText(this.text, this.x, this.y);
+                    ctx.fillStyle = this.color;
+                    ctx.fillText(this.text, this.x, this.y);
+                }
+                ctx.restore();
+            }
+        }
+
+        function spawnFunnyText(x, y, list, color, scale = 1, force = false) {
+            const now = Date.now();
+            if (!force && now - lastQuoteTime < 750) return;
+            lastQuoteTime = now;
+            const quote = list[Math.floor(Math.random() * list.length)];
+            floatingTexts.push(new FloatingText(x, y, quote, color, scale));
+        }
+
+        // --- ESTADO DO JOGO ---
+        let mode = 'bounce';
+        let chaosMode = false;
+        let balls = [];
+        let breakables = [];
+        let particles = [];
+        let shakeTime = 0;
+        let shakeIntensity = 0;
+
+        let pointer = { x: width / 2, y: height / 2, vx: 0, vy: 0, down: false };
+        let grabbedEntity = null;
+        let hammerSwing = 0;
+
+        const COLORS = ['#ff4757', '#2ed573', '#1e90ff', '#ffa502', '#eccc68', '#ff6b81', '#70a1ff'];
+        const MAX_BALL_SPEED = 21; // Limite equilibrado para quicar bastante sem sair do controle
+
+        function triggerShake(intensity, duration = 12) {
+            shakeIntensity = intensity;
+            shakeTime = duration;
+        }
+
+        // --- BOLAS GIGANTES SUPER QUICANTES (SÓ SOMEM QUANDO TEM MUITAS) ---
+        class Ball {
+            constructor(x, y, vx, vy, radius) {
+                this.x = x;
+                this.y = y;
+                this.vx = vx;
+                this.vy = vy;
+                this.radius = radius || (40 + Math.random() * 12);
+                this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+                this.mass = this.radius * 1.5;
+                this.alpha = 1.0;
+                this.fading = false;
+                this.removed = false;
+            }
+
+            limitSpeed() {
+                const speed = Math.hypot(this.vx, this.vy);
+                if (speed > MAX_BALL_SPEED) {
+                    const scale = MAX_BALL_SPEED / speed;
+                    this.vx *= scale;
+                    this.vy *= scale;
+                }
+            }
+
+            update() {
+                if (this === grabbedEntity) {
+                    this.fading = false;
+                    this.alpha = 1.0;
+
+                    this.x = pointer.x;
+                    this.y = pointer.y;
+                    this.vx = Math.max(-MAX_BALL_SPEED, Math.min(MAX_BALL_SPEED, pointer.vx * 1.15));
+                    this.vy = Math.max(-MAX_BALL_SPEED, Math.min(MAX_BALL_SPEED, pointer.vy * 1.15));
+                    return;
+                }
+
+                // Só desaparece suavemente quando foi marcada por excesso de bolas na tela
+                if (this.fading) {
+                    this.alpha -= 0.025;
+                    if (this.alpha <= 0) {
+                        this.removed = true;
+                        return;
+                    }
+                }
+
+                this.vy += 0.34; // Gravidade para dar impulso nas quicadas
+                this.vx *= 0.996; // Pouquíssimo atrito no ar para continuar quicando bastante
+                this.vy *= 0.996;
+                this.limitSpeed();
+
+                this.x += this.vx;
+                this.y += this.vy;
+
+                // Paredes e chão super elásticos (0.96)
+                if (this.x - this.radius < 0) {
+                    this.x = this.radius;
+                    this.vx = Math.abs(this.vx) * 0.96;
+                    if (this.vx > 2.2) playBounceSound(this.vx / 16);
+                } else if (this.x + this.radius > width) {
+                    this.x = width - this.radius;
+                    this.vx = -Math.abs(this.vx) * 0.96;
+                    if (Math.abs(this.vx) > 2.2) playBounceSound(Math.abs(this.vx) / 16);
+                }
+
+                if (this.y - this.radius < 0) {
+                    this.y = this.radius;
+                    this.vy = Math.abs(this.vy) * 0.96;
+                } else if (this.y + this.radius > height) {
+                    this.y = height - this.radius;
+                    this.vy = -Math.abs(this.vy) * 0.96;
+                    // Mantém um quique mínimo vivo se bater devagar no chão
+                    if (Math.abs(this.vy) > 1.5 && Math.abs(this.vy) < 4.5) {
+                        this.vy = -4.5;
+                    }
+                    if (Math.abs(this.vy) > 2.5) playBounceSound(Math.abs(this.vy) / 16);
+                }
+            }
+
+            draw() {
+                if (this.alpha <= 0) return;
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.alpha);
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+
+                if (this === grabbedEntity) {
+                    ctx.lineWidth = 5;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+                }
+
+                ctx.beginPath();
+                ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.25, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,255,255,0.45)';
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // --- OBJETOS QUEBRÁVEIS ---
+        class Breakable {
+            constructor(x, y, type, floatMode = false) {
+                this.x = x;
+                this.y = y;
+                this.type = type;
+                this.floatMode = floatMode;
+                this.vx = (Math.random() - 0.5) * 4;
+                this.vy = floatMode ? (Math.random() - 0.5) * 2.5 : 0;
+
+                const sizeScale = floatMode ? 1.02 : (chaosMode ? 1.12 : 1.28);
+                this.w = (type === 'tv' ? 76 : (type === 'crate' ? 68 : 54)) * sizeScale;
+                this.h = (type === 'glass' ? 84 : (type === 'tv' ? 62 : 66)) * sizeScale;
+                this.radius = Math.max(this.w, this.h) * 0.48;
+
+                this.angle = 0;
+                this.vAngle = (Math.random() - 0.5) * 0.03;
+                this.broken = false;
+                this.hitByHammer = false;
+                this.thrown = false;
+
+                if (type === 'glass') {
+                    this.color = 'rgba(112, 161, 255, 0.35)';
+                    this.border = '#70a1ff';
+                    this.shardColors = ['#70a1ff', '#dff9fb', '#c7ecee'];
+                } else if (type === 'tv') {
+                    this.color = '#2f3542';
+                    this.border = '#a4b0be';
+                    this.shardColors = ['#2f3542', '#70a1ff', '#ffa502', '#ff4757'];
+                } else if (type === 'crate') {
+                    this.color = '#cd6133';
+                    this.border = '#ff793f';
+                    this.shardColors = ['#cd6133', '#ff793f', '#cc8e35'];
+                } else {
+                    this.color = '#ff4757';
+                    this.border = '#ff6b81';
+                    this.shardColors = ['#ff4757', '#ff6b81', '#ffffff'];
+                }
+            }
+
+            update() {
+                if (this === grabbedEntity) {
+                    this.x = pointer.x;
+                    this.y = pointer.y;
+                    this.vx = Math.max(-42, Math.min(42, pointer.vx * 1.45));
+                    this.vy = Math.max(-42, Math.min(42, pointer.vy * 1.45));
+                    this.vAngle = this.vx * 0.015;
+                    this.thrown = true;
+                    return;
+                }
+
+                if (this.floatMode) {
+                    this.vy += 0.05;
+                    this.vx *= 0.994;
+                    this.vy *= 0.994;
+                } else {
+                    if (!this.hitByHammer) {
+                        this.vy += Math.sin(Date.now() * 0.004 + this.x) * 0.04;
+                        this.vx *= 0.96;
+                        this.vy *= 0.96;
+                    } else {
+                        this.vy += 0.22;
+                    }
+                }
+
+                this.x += this.vx;
+                this.y += this.vy;
+                this.angle += this.vAngle;
+
+                const speed = Math.hypot(this.vx, this.vy);
+                const breakThreshold = (this.hitByHammer || this.thrown) ? 9.0 : 13.5;
+
+                if (this.x - this.w / 2 < 0) {
+                    this.x = this.w / 2;
+                    if (speed > breakThreshold) { this.shatter(); return; }
+                    this.vx *= -0.88;
+                } else if (this.x + this.w / 2 > width) {
+                    this.x = width - this.w / 2;
+                    if (speed > breakThreshold) { this.shatter(); return; }
+                    this.vx *= -0.88;
+                }
+
+                if (this.y - this.h / 2 < 0) {
+                    this.y = this.h / 2;
+                    if (speed > breakThreshold) { this.shatter(); return; }
+                    this.vy *= -0.88;
+                }
+
+                if (this.y + this.h / 2 > height) {
+                    this.y = height - this.h / 2;
+                    if (speed > breakThreshold || this.vy > 11.5) {
+                        this.shatter();
+                        return;
+                    } else {
+                        this.vy = this.floatMode ? -Math.max(6, Math.abs(this.vy) * 0.88) : -Math.max(5, Math.abs(this.vy) * 0.7);
+                        this.vx *= 0.9;
+                        this.vAngle *= 0.8;
+                        this.thrown = false;
+                    }
+                }
+            }
+
+            shatter() {
+                if (this.broken) return;
+                this.broken = true;
+                
+                const basePts = this.type === 'tv' ? 3 : 2;
+                addChaosPoints(basePts, true);
+
+                playSmashSound(this.type);
+                triggerShake(chaosMode ? 18 : 14, 15);
+
+                if (comboCount >= 2) {
+                    spawnFunnyText(width / 2, height * 0.35, SAMMY_INSIDE_JOKES, '#ff4757', 1.25, true);
+                } else if (this.type === 'tv') {
+                    spawnFunnyText(this.x, this.y - 20, TV_QUOTES, '#70a1ff', 1.05);
+                } else {
+                    spawnFunnyText(this.x, this.y - 20, SMASH_QUOTES, '#ffa502', 1.05);
+                }
+
+                const shardCount = chaosMode ? 24 : 32;
+                for (let i = 0; i < shardCount; i++) {
+                    const col = this.shardColors[i % this.shardColors.length];
+                    particles.push(new Shard(this.x, this.y, col));
+                }
+
+                const respawnDelay = chaosMode ? 220 : 450;
+                setTimeout(() => {
+                    const isThrow = document.getElementById('tool-select').value === 'throw';
+                    const targetCount = isThrow ? 9 : (chaosMode ? 12 : 4);
+                    if (mode === 'smash' && breakables.length < targetCount) {
+                        spawnSingleBreakable();
+                    }
+                }, respawnDelay);
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                if (this === grabbedEntity) {
+                    ctx.shadowColor = '#2ed573';
+                    ctx.shadowBlur = 20;
+                }
+
+                if (this.type === 'tv') {
+                    ctx.strokeStyle = '#ced6e0';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(-8, -this.h / 2);
+                    ctx.lineTo(-22, -this.h / 2 - 16);
+                    ctx.moveTo(8, -this.h / 2);
+                    ctx.lineTo(22, -this.h / 2 - 16);
+                    ctx.stroke();
+
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = this.border;
+                    ctx.lineWidth = 3;
+                    ctx.fillRect(-this.w / 2, -this.h / 2, this.w, this.h);
+                    ctx.strokeRect(-this.w / 2, -this.h / 2, this.w, this.h);
+
+                    ctx.fillStyle = '#1e90ff';
+                    ctx.fillRect(-this.w / 2 + 7, -this.h / 2 + 7, this.w - 24, this.h - 14);
+                    
+                    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                    ctx.beginPath();
+                    ctx.moveTo(-this.w / 2 + 10, -this.h / 2 + 10);
+                    ctx.lineTo(-this.w / 2 + 26, -this.h / 2 + 10);
+                    ctx.lineTo(-this.w / 2 + 10, -this.h / 2 + 28);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#ffa502';
+                    ctx.beginPath(); ctx.arc(this.w / 2 - 9, -8, 4, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(this.w / 2 - 9, 8, 4, 0, Math.PI * 2); ctx.fill();
+                } else if (this.type === 'vase') {
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = this.border;
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(-this.w * 0.26, -this.h / 2);
+                    ctx.lineTo(this.w * 0.26, -this.h / 2);
+                    ctx.quadraticCurveTo(this.w * 0.52, 0, this.w * 0.3, this.h / 2);
+                    ctx.lineTo(-this.w * 0.3, this.h / 2);
+                    ctx.quadraticCurveTo(-this.w * 0.52, 0, -this.w * 0.26, -this.h / 2);
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                } else {
+                    ctx.fillStyle = this.color;
+                    ctx.strokeStyle = this.border;
+                    ctx.lineWidth = 3;
+                    ctx.fillRect(-this.w / 2, -this.h / 2, this.w, this.h);
+                    ctx.strokeRect(-this.w / 2, -this.h / 2, this.w, this.h);
+
+                    if (this.type === 'crate') {
+                        ctx.beginPath();
+                        ctx.moveTo(-this.w / 2, -this.h / 2);
+                        ctx.lineTo(this.w / 2, this.h / 2);
+                        ctx.moveTo(this.w / 2, -this.h / 2);
+                        ctx.lineTo(-this.w / 2, this.h / 2);
+                        ctx.stroke();
+                    } else if (this.type === 'glass') {
+                        ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+                        ctx.beginPath();
+                        ctx.moveTo(-14, -22);
+                        ctx.lineTo(12, 8);
+                        ctx.stroke();
+                    }
+                }
+
+                ctx.restore();
+            }
+        }
+
+        class Shard {
+            constructor(x, y, color) {
+                this.x = x + (Math.random() - 0.5) * 35;
+                this.y = y + (Math.random() - 0.5) * 35;
+                const angle = Math.random() * Math.PI * 2;
+                const speed = 5 + Math.random() * 14;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed - 6;
+                this.size = 7 + Math.random() * 14;
+                this.color = color;
+                this.angle = Math.random() * Math.PI * 2;
+                this.vAngle = (Math.random() - 0.5) * 0.45;
+                this.life = 1.0;
+                this.decay = 0.011 + Math.random() * 0.012;
+                this.p1 = { x: -this.size * (0.4 + Math.random() * 0.4), y: -this.size * 0.5 };
+                this.p2 = { x: this.size * (0.4 + Math.random() * 0.5), y: -this.size * 0.2 };
+                this.p3 = { x: this.size * 0.2, y: this.size * (0.4 + Math.random() * 0.5) };
+                this.p4 = { x: -this.size * 0.5, y: this.size * 0.3 };
+            }
+
+            update() {
+                this.vy += 0.42;
+                this.x += this.vx;
+                this.y += this.vy;
+                this.angle += this.vAngle;
+                this.life -= this.decay;
+
+                if (this.y > height - 4) {
+                    this.y = height - 4;
+                    this.vy *= -0.45;
+                    this.vx *= 0.78;
+                    this.vAngle *= 0.7;
+                }
+                if (this.x < 0 || this.x > width) {
+                    this.vx *= -0.7;
+                }
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, this.life);
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+                ctx.fillStyle = this.color;
+                ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(this.p1.x, this.p1.y);
+                ctx.lineTo(this.p2.x, this.p2.y);
+                ctx.lineTo(this.p3.x, this.p3.y);
+                ctx.lineTo(this.p4.x, this.p4.y);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+            }
+        }
+
+        // --- COLISÃO ENTRE BOLAS (SUPER ELÁSTICA E DIVERTIDA) ---
+        function resolveBallCollisions() {
+            for (let i = 0; i < balls.length; i++) {
+                for (let j = i + 1; j < balls.length; j++) {
+                    const b1 = balls[i];
+                    const b2 = balls[j];
+                    if (b1.removed || b2.removed) continue;
+
+                    const dx = b2.x - b1.x;
+                    const dy = b2.y - b1.y;
+                    const dist = Math.hypot(dx, dy);
+                    const minDist = b1.radius + b2.radius;
+
+                    if (dist < minDist && dist > 0) {
+                        const overlap = (minDist - dist) / 2;
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+
+                        if (b1 !== grabbedEntity) {
+                            b1.x -= nx * overlap;
+                            b1.y -= ny * overlap;
+                        }
+                        if (b2 !== grabbedEntity) {
+                            b2.x += nx * overlap;
+                            b2.y += ny * overlap;
+                        }
+
+                        // Arremessa a outra bola com bastante energia quando você bate nela
+                        if (b1 === grabbedEntity) {
+                            b2.vx += nx * 15 + b1.vx * 0.65;
+                            b2.vy += ny * 15 + b1.vy * 0.65;
+                            b2.limitSpeed();
+                            playBounceSound(1.1);
+                            addChaosPoints(1, false);
+                            continue;
+                        } else if (b2 === grabbedEntity) {
+                            b1.vx -= nx * 15 + b2.vx * 0.65;
+                            b1.vy -= ny * 15 + b2.vy * 0.65;
+                            b1.limitSpeed();
+                            playBounceSound(1.1);
+                            addChaosPoints(1, false);
+                            continue;
+                        }
+
+                        const kx = b1.vx - b2.vx;
+                        const ky = b1.vy - b2.vy;
+                        const p = 2.12 * (nx * kx + ny * ky) / (b1.mass + b2.mass);
+
+                        b1.vx -= p * b2.mass * nx;
+                        b1.vy -= p * b2.mass * ny;
+                        b2.vx += p * b1.mass * nx;
+                        b2.vy += p * b1.mass * ny;
+
+                        b1.limitSpeed();
+                        b2.limitSpeed();
+
+                        const impactSpeed = Math.hypot(kx, ky);
+                        if (impactSpeed > 4.0) {
+                            playBounceSound(impactSpeed / 18);
+                            addChaosPoints(1, false);
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- COLISÃO ENTRE OBJETOS (REAÇÃO EM CADEIA) ---
+        function resolveBreakableCollisions() {
+            for (let i = 0; i < breakables.length; i++) {
+                for (let j = i + 1; j < breakables.length; j++) {
+                    const o1 = breakables[i];
+                    const o2 = breakables[j];
+                    if (o1.broken || o2.broken) continue;
+
+                    const dx = o2.x - o1.x;
+                    const dy = o2.y - o1.y;
+                    const dist = Math.hypot(dx, dy);
+                    const minDist = o1.radius + o2.radius;
+
+                    if (dist < minDist && dist > 0) {
+                        const overlap = (minDist - dist) / 2;
+                        const nx = dx / dist;
+                        const ny = dy / dist;
+
+                        if (o1 !== grabbedEntity) { o1.x -= nx * overlap; o1.y -= ny * overlap; }
+                        if (o2 !== grabbedEntity) { o2.x += nx * overlap; o2.y += ny * overlap; }
+
+                        if (o1 === grabbedEntity || o1.thrown || o1.hitByHammer) {
+                            o2.vx = o1.vx * 0.92 + nx * 9;
+                            o2.vy = o1.vy * 0.92 + ny * 9;
+                            o2.thrown = o1.thrown;
+                            o2.hitByHammer = o1.hitByHammer;
+                            o2.vAngle = (Math.random() - 0.5) * 0.3;
+                            playHitSound();
+                        } else if (o2 === grabbedEntity || o2.thrown || o2.hitByHammer) {
+                            o1.vx = o2.vx * 0.92 - nx * 9;
+                            o1.vy = o2.vy * 0.92 - ny * 9;
+                            o1.thrown = o2.thrown;
+                            o1.hitByHammer = o2.hitByHammer;
+                            o1.vAngle = (Math.random() - 0.5) * 0.3;
+                            playHitSound();
+                        } else {
+                            const tempVx = o1.vx;
+                            const tempVy = o1.vy;
+                            o1.vx = o2.vx;
+                            o1.vy = o2.vy;
+                            o2.vx = tempVx;
+                            o2.vy = tempVy;
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- CONTROLES DE MODO E INTERFACE ---
+        function setMode(newMode) {
+            mode = newMode;
+            grabbedEntity = null;
+            document.getElementById('btn-bounce').classList.toggle('active', mode === 'bounce');
+            document.getElementById('btn-smash').classList.toggle('active', mode === 'smash');
+            document.getElementById('bounce-controls').style.display = mode === 'bounce' ? 'flex' : 'none';
+            document.getElementById('smash-controls').style.display = mode === 'smash' ? 'flex' : 'none';
+            resize();
+
+            if (mode === 'bounce') {
+                instructions.textContent = 'Toque na tela para criar bolas ou arraste para jogar uma na outra!';
+                if (balls.length === 0) {
+                    spawnSingleBallAtRandom();
+                    spawnSingleBallAtRandom();
+                }
+            } else {
+                updateSmashModeBehavior();
+            }
+        }
+
+        function toggleChaosMode() {
+            chaosMode = !chaosMode;
+            const btn = document.getElementById('btn-chaos');
+            btn.classList.toggle('active', chaosMode);
+            btn.textContent = chaosMode ? 'Caos ATIVO!' : 'Modo Caos!';
+            
+            if (chaosMode) {
+                document.getElementById('tool-select').value = 'hammer';
+                spawnFunnyText(width / 2, height * 0.35, ["MODO CAOS DA SAMMY ATIVADO!!"], "#ff4757", 1.25, true);
+            }
+            updateSmashModeBehavior();
+        }
+
+        function updateSmashModeBehavior() {
+            const tool = document.getElementById('tool-select').value;
+            const isFloat = tool === 'throw';
+            
+            if (isFloat && chaosMode) {
+                chaosMode = false;
+                const btn = document.getElementById('btn-chaos');
+                btn.classList.remove('active');
+                btn.textContent = 'Modo Caos!';
+            }
+
+            document.getElementById('btn-chaos').style.display = isFloat ? 'none' : 'inline-block';
+
+            const targetCount = isFloat ? 9 : (chaosMode ? 12 : 4);
+            breakables = [];
+            for (let i = 0; i < targetCount; i++) {
+                spawnSingleBreakable();
+            }
+
+            if (tool === 'hammer') {
+                instructions.textContent = chaosMode 
+                    ? 'MODO CAOS! Deslize o dedo feito louca e quebre tudo, Sammy!'
+                    : 'Deslize o dedo ou toque nos objetos para lançá-los na parede!';
+            } else {
+                instructions.textContent = 'Pegue objetos no ar e arremesse contra outros objetos e paredes!';
+            }
+        }
+
+        // Só faz a bola mais antiga sumir quando já houver muitas bolas (mais de 9) na tela
+        function spawnBallAt(x, y, vx = 0, vy = -6) {
+            const activeBalls = balls.filter(b => !b.fading && !b.removed);
+            if (activeBalls.length >= 9) {
+                const oldest = activeBalls.find(b => b !== grabbedEntity);
+                if (oldest) oldest.fading = true;
+            }
+            const newBall = new Ball(x, y, vx, vy);
+            balls.push(newBall);
+            return newBall;
+        }
+
+        function spawnSingleBallAtRandom() {
+            initAudio();
+            const x = 70 + Math.random() * (width - 140);
+            const y = 90 + Math.random() * (height * 0.35);
+            const vx = (Math.random() - 0.5) * 14;
+            const vy = (Math.random() - 0.5) * 10;
+            spawnBallAt(x, y, vx, vy);
+        }
+
+        function shakeBox() {
+            initAudio();
+            triggerShake(10, 14);
+            spawnFunnyText(width / 2, height / 2, ["TERREMOTO DA SAMMY!", "TREME TUDO!", "MEGA QUICADA!"], "#70a1ff", 1.15);
+            balls.forEach(b => {
+                b.vx += (Math.random() - 0.5) * 24;
+                b.vy -= 12 + Math.random() * 10;
+                b.limitSpeed();
+            });
+        }
+
+        function spawnSingleBreakable() {
+            const types = ['tv', 'vase', 'glass', 'crate'];
+            const isFloat = document.getElementById('tool-select').value === 'throw';
+            const type = types[Math.floor(Math.random() * types.length)];
+            const x = 60 + Math.random() * (width - 120);
+            const y = height * 0.28 + Math.random() * (height * 0.48);
+            breakables.push(new Breakable(x, y, type, isFloat));
+        }
+
+        function spawnBreakables() {
+            initAudio();
+            const isFloat = document.getElementById('tool-select').value === 'throw';
+            const count = isFloat ? 6 : (chaosMode ? 8 : 4);
+            for (let i = 0; i < count; i++) {
+                spawnSingleBreakable();
+            }
+        }
+
+        function clearCanvas() {
+            balls = [];
+            breakables = [];
+            particles = [];
+            floatingTexts = [];
+            grabbedEntity = null;
+            chaosScore = 0;
+            comboCount = 0;
+            scoreEl.textContent = '0';
+            comboBadge.style.display = 'none';
+        }
+
+        // --- LÓGICA DO MARTELO ---
+        function checkHammerHit(swipeVx, swipeVy) {
+            const swipeSpeed = Math.hypot(swipeVx, swipeVy);
+            breakables.forEach(obj => {
+                if (obj.broken) return;
+                const dx = obj.x - pointer.x;
+                const dy = obj.y - pointer.y;
+                if (Math.abs(dx) < obj.w * 0.92 && Math.abs(dy) < obj.h * 0.92) {
+                    hammerSwing = 1.0;
+                    obj.hitByHammer = true;
+                    playHitSound();
+                    triggerShake(7, 8);
+
+                    if (swipeSpeed > 4) {
+                        const boost = Math.min(36, Math.max(19, swipeSpeed * 1.55));
+                        const angle = Math.atan2(swipeVy, swipeVx);
+                        obj.vx = Math.cos(angle) * boost;
+                        obj.vy = Math.sin(angle) * boost;
+                    } else {
+                        const angle = Math.atan2(dy || -1, dx || (Math.random() - 0.5));
+                        obj.vx = Math.cos(angle) * 25;
+                        obj.vy = Math.sin(angle) * 25 - 6;
+                    }
+                    obj.vAngle = (Math.random() - 0.5) * 0.45;
+                }
+            });
+        }
+
+        // --- CONTROLES DE TOQUE E MOUSE ---
+        function getPointerPos(e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+
+        function handleStart(e) {
+            if (e.target !== canvas) return;
+            e.preventDefault();
+            initAudio();
+
+            const pos = getPointerPos(e);
+            pointer.x = pos.x;
+            pointer.y = pos.y;
+            pointer.vx = 0;
+            pointer.vy = 0;
+            pointer.down = true;
+
+            if (mode === 'bounce') {
+                for (let i = balls.length - 1; i >= 0; i--) {
+                    const b = balls[i];
+                    if (b.removed || b.alpha < 0.4) continue;
+                    const dist = Math.hypot(pointer.x - b.x, pointer.y - b.y);
+                    if (dist <= b.radius + 14) {
+                        const wasMovingFast = Math.hypot(b.vx, b.vy) > 5;
+                        grabbedEntity = b;
+                        if (wasMovingFast) {
+                            spawnFunnyText(b.x, b.y - 45, BOUNCE_QUOTES, '#2ed573');
+                            addChaosPoints(1, false);
+                        }
+                        return;
+                    }
+                }
+                const created = spawnBallAt(pointer.x, pointer.y, (Math.random() - 0.5) * 10, -8);
+                grabbedEntity = created;
+                playBounceSound(0.6);
+            } else if (mode === 'smash') {
+                const tool = document.getElementById('tool-select').value;
+                if (tool === 'hammer') {
+                    hammerSwing = 1.0;
+                    checkHammerHit(0, -16);
+                } else if (tool === 'throw') {
+                    for (let i = breakables.length - 1; i >= 0; i--) {
+                        const obj = breakables[i];
+                        if (Math.abs(pointer.x - obj.x) < obj.w * 0.85 && Math.abs(pointer.y - obj.y) < obj.h * 0.85) {
+                            grabbedEntity = obj;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        function handleMove(e) {
+            if (!pointer.down) return;
+            e.preventDefault();
+            const pos = getPointerPos(e);
+            pointer.vx = pos.x - pointer.x;
+            pointer.vy = pos.y - pointer.y;
+            pointer.x = pos.x;
+            pointer.y = pos.y;
+
+            if (mode === 'smash' && document.getElementById('tool-select').value === 'hammer') {
+                checkHammerHit(pointer.vx, pointer.vy);
+            }
+        }
+
+        function handleEnd() {
+            pointer.down = false;
+            grabbedEntity = null;
+        }
+
+        canvas.addEventListener('mousedown', handleStart);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+
+        canvas.addEventListener('touchstart', handleStart, { passive: false });
+        window.addEventListener('touchmove', handleMove, { passive: false });
+        window.addEventListener('touchend', handleEnd);
+
+        // --- LOOP PRINCIPAL ---
+        function loop() {
+            if (comboCount > 0 && Date.now() - lastSmashTime > 2600) {
+                comboCount = 0;
+                comboBadge.style.display = 'none';
+            }
+
+            ctx.save();
+
+            if (shakeTime > 0) {
+                const dx = (Math.random() - 0.5) * shakeIntensity;
+                const dy = (Math.random() - 0.5) * shakeIntensity;
+                ctx.translate(dx, dy);
+                shakeTime--;
+            }
+
+            ctx.fillStyle = '#121216';
+            ctx.fillRect(0, 0, width, height);
+
+            // Grade de fundo
+            ctx.strokeStyle = '#1a1a22';
+            ctx.lineWidth = 1;
+            for (let x = 0; x < width; x += 50) {
+                ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke();
+            }
+            for (let y = 0; y < height; y += 50) {
+                ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke();
+            }
+
+            if (mode === 'bounce') {
+                balls.forEach(b => b.update());
+                resolveBallCollisions();
+                balls = balls.filter(b => !b.removed);
+                balls.forEach(b => b.draw());
+            } else {
+                breakables.forEach(obj => obj.update());
+                resolveBreakableCollisions();
+                breakables = breakables.filter(obj => !obj.broken);
+                breakables.forEach(obj => obj.draw());
+
+                if (document.getElementById('tool-select').value === 'hammer' && (pointer.down || hammerSwing > 0)) {
+                    ctx.save();
+                    ctx.translate(pointer.x, pointer.y);
+                    const swingAngle = hammerSwing > 0 ? -Math.sin(hammerSwing * Math.PI) * 1.4 : 0.25;
+                    ctx.rotate(swingAngle);
+                    ctx.fillStyle = '#a55eea';
+                    ctx.fillRect(-5, -44, 10, 54);
+                    ctx.fillStyle = '#d1d8e0';
+                    ctx.fillRect(-24, -56, 48, 22);
+                    ctx.restore();
+                    if (hammerSwing > 0) hammerSwing = Math.max(0, hammerSwing - 0.12);
+                }
+            }
+
+            particles.forEach(p => p.update());
+            particles = particles.filter(p => p.life > 0);
+            particles.forEach(p => p.draw());
+
+            floatingTexts.forEach(t => t.update());
+            floatingTexts = floatingTexts.filter(t => t.life > 0);
+            floatingTexts.forEach(t => t.draw());
+
+            ctx.restore();
+            requestAnimationFrame(loop);
+        }
+
+        // Inicia com 2 bolas quicantes
+        spawnSingleBallAtRandom();
+        spawnSingleBallAtRandom();
+        loop();
+    </script>
+</body>
+</html>
